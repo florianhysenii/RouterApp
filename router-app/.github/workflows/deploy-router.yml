@@ -1,0 +1,39 @@
+name: Deploy Router App
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+
+      - name: Install cross
+        run: cargo install cross --git https://github.com/cross-rs/cross
+
+      - name: Setup SSH key
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          echo "${{ secrets.ROUTER_SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.ROUTER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Deploy to router
+        env:
+          ROUTER_HOST: ${{ secrets.ROUTER_HOST }}
+          ROUTER_USER: ${{ secrets.ROUTER_USER }}
+          USE_CROSS: "1"
+        run: |
+          chmod +x scripts/deploy.sh
+          ./scripts/deploy.sh

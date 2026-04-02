@@ -1,0 +1,10 @@
+# Rust
+**/target/
+
+# macOS
+.DS_Store
+
+# Editor / env (avoid accidental secrets)
+.env
+.env.*
+!.env.example

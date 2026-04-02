@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Router App Nitro Console</title>
+  <style>
+    body { margin:0; font-family: Inter,system-ui,sans-serif; color:#dce6ff; background:#050816; padding:20px; }
+    .wrap { max-width:1100px; margin:0 auto; }
+    .card { background:#0f1735; border:1px solid #253266; border-radius:14px; padding:14px; margin-bottom:12px; }
+    .grid { display:grid; gap:12px; grid-template-columns:repeat(12,1fr); }
+    .span6{grid-column:span 12;} .span12{grid-column:span 12;}
+    @media(min-width:860px){ .span6{grid-column:span 6;} }
+    h1,h2{margin:0 0 8px;} p{margin:0 0 10px;color:#9db1f3}
+    button,input{border-radius:10px; border:1px solid #3550a5; background:#14204b; color:#dce6ff; padding:10px 12px;}
+    button{cursor:pointer; background:linear-gradient(135deg,#4f66ff,#34bdf5);}
+    .row{display:flex;gap:8px;flex-wrap:wrap}
+    .result{white-space:pre-wrap;font-family:ui-monospace,monospace;background:#0a122e;border:1px solid #26335f;border-radius:10px;padding:10px;min-height:56px}
+    .hidden{display:none}
+    .badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#18224d;border:1px solid #334a92}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="card">
+      <h1>Router App Nitro Console</h1>
+      <p>Auto-tuned DNS + channel collision protection, with admin security.</p>
+      <span id="status" class="badge">Booting...</span>
+    </header>
+
+    <section id="loginCard" class="card">
+      <h2>Admin Login</h2>
+      <p>Password is required for optimizer actions.</p>
+      <div class="row">
+        <input id="password" type="password" placeholder="Enter admin password" />
+        <button id="loginBtn">Unlock Console</button>
+      </div>
+      <div id="loginResult" class="result">Locked</div>
+    </section>
+
+    <section id="console" class="grid hidden">
+      <article class="card span6">
+        <h2>Auto Optimizer</h2>
+        <p>Runs every 30s: enforces ad-block DNS and reacts to channel collisions.</p>
+        <div id="optimizerResult" class="result">Waiting...</div>
+      </article>
+
+      <article class="card span6">
+        <h2>DNS Security + Speed</h2>
+        <p>No manual profile switching in UI. Policy-based only.</p>
+        <div id="dnsStatus" class="result">Loading...</div>
+      </article>
+
+      <article class="card span6">
+        <h2>Network Diagnostics</h2>
+        <p>Latency, packet loss, and jitter probe.</p>
+        <button id="diagBtn">Run Diagnostics</button>
+        <div id="diagResult" class="result">No diagnostics yet.</div>
+      </article>
+
+      <article class="card span6">
+        <h2>Security Posture</h2>
+        <p>Admin password and hardening checks.</p>
+        <div id="securityResult" class="result">Loading...</div>
+      </article>
+
+      <article class="card span12">
+        <h2>Connected Devices</h2>
+        <p>Visibility-only list, not required for tuning flow.</p>
+        <button id="devicesBtn">Refresh Devices</button>
+        <div id="devicesResult" class="result">No scan yet.</div>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    let adminPassword = localStorage.getItem("router_app_admin_password") || "";
+    const $ = (id) => document.getElementById(id);
+    const status = $("status");
+
+    function pretty(v){ return JSON.stringify(v, null, 2); }
+    function setStatus(text){ status.textContent = text; }
+
+    async function req(path, method = "GET", body) {
+      const headers = { "Content-Type": "application/json" };
+      if (adminPassword) headers["x-admin-password"] = adminPassword;
+      const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function updateLockState() {
+      $("console").classList.toggle("hidden", !adminPassword);
+      $("loginCard").classList.toggle("hidden", !!adminPassword);
+    }
+
+    async function login() {
+      const password = $("password").value;
+      const data = await req("/api/admin/login", "POST", { password });
+      adminPassword = password;
+      localStorage.setItem("router_app_admin_password", adminPassword);
+      $("loginResult").textContent = pretty(data);
+      setStatus("Admin unlocked");
+      updateLockState();
+      await loadAllAdminData();
+    }
+
+    async function refreshDnsStatus() {
+      $("dnsStatus").textContent = pretty(await req("/api/dns/status"));
+    }
+
+    async function runOptimizer() {
+      if (!adminPassword) return;
+      $("optimizerResult").textContent = pretty(await req("/api/optimize/auto", "POST", {}));
+      await refreshDnsStatus();
+    }
+
+    async function diagnostics() {
+      $("diagResult").textContent = pretty(await req("/api/network/diagnostics"));
+    }
+
+    async function security() {
+      $("securityResult").textContent = pretty(await req("/api/security/status"));
+    }
+
+    async function devices() {
+      $("devicesResult").textContent = pretty(await req("/api/network/devices"));
+    }
+
+    $("loginBtn").onclick = () => login().catch((e) => $("loginResult").textContent = e.message);
+    $("diagBtn").onclick = () => diagnostics().catch((e) => $("diagResult").textContent = e.message);
+    $("devicesBtn").onclick = () => devices().catch((e) => $("devicesResult").textContent = e.message);
+
+    async function init() {
+      setStatus("Online");
+      updateLockState();
+      if (adminPassword) {
+        await loginWithStoredPassword();
+      } else {
+        $("loginResult").textContent = "Locked. Login required.";
+      }
+      setInterval(() => runOptimizer().catch(() => {}), 30000);
+    }
+
+    async function loginWithStoredPassword() {
+      try {
+        await req("/api/admin/login", "POST", { password: adminPassword });
+        updateLockState();
+        await loadAllAdminData();
+        setStatus("Admin unlocked");
+      } catch (_err) {
+        localStorage.removeItem("router_app_admin_password");
+        adminPassword = "";
+        updateLockState();
+        $("loginResult").textContent = "Saved login expired. Please login again.";
+      }
+    }
+
+    async function loadAllAdminData() {
+      await refreshDnsStatus();
+      await security();
+      await devices();
+      await runOptimizer();
+    }
+    init().catch((e) => setStatus(`Error: ${e.message}`));
+  </script>
+</body>
+</html>
